@@ -1,27 +1,33 @@
+
 import streamlit as st
 import pandas as pd
 import joblib
+import numpy as np
 
+# Page Configuration
 st.set_page_config(
     page_title="Customer Churn Prediction",
     page_icon="📊",
     layout="wide"
 )
 
-st.title("Customer Churn Prediction")
+# Application Title
+st.title("📊 Customer Churn Prediction")
+
 st.write(
     "Predict whether customers are likely to stay or leave."
 )
 
-# Load model
-model = joblib.load(
-    "models/churn_pipeline.joblib"
-)
+# Load Trained Model
+try:
+    model = joblib.load("models/churn_pipeline.joblib")
+    threshold = joblib.load("models/churn_threshold.joblib")
 
-threshold = joblib.load(
-    "models/churn_threshold.joblib"
-)
+except FileNotFoundError:
+    st.error("Model files not found. Please check your models folder.")
+    st.stop()
 
+# Upload CSV File
 uploaded_file = st.file_uploader(
     "Upload Customer CSV File",
     type=["csv"]
@@ -29,44 +35,73 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    data = pd.read_csv(uploaded_file)
+    try:
+        data = pd.read_csv(uploaded_file)
 
-    st.subheader("Customer Data")
+        st.subheader("Customer Data")
+        st.dataframe(data.head())
 
-    st.dataframe(data.head())
+        if st.button("Predict Churn"):
 
-    if st.button("Predict Churn"):
+            # Make a copy of original data
+            input_data = data.copy()
 
-        predictions = model.predict_proba(data)[:, 1]
+            # Replace blank spaces with NaN
+            input_data = input_data.replace(
+                r'^\s*$',
+                np.nan,
+                regex=True
+            )
 
-        data["Churn Probability"] = predictions
+            # Predict probabilities
+            predictions = model.predict_proba(
+                input_data
+            )[:, 1]
 
-        data["Churn Prediction"] = [
-            "Churn" if p >= threshold else "Stay"
-            for p in predictions
-        ]
+            # Add prediction results
+            data["Churn Probability"] = predictions
 
-        st.subheader("Prediction Results")
+            data["Churn Prediction"] = [
+                "Churn" if p >= threshold else "Stay"
+                for p in predictions
+            ]
 
-        st.dataframe(data)
+            # Display Results
+            st.subheader("Prediction Results")
 
-        churn_count = (
-            data["Churn Prediction"] == "Churn"
-        ).sum()
+            st.dataframe(data)
 
-        stay_count = (
-            data["Churn Prediction"] == "Stay"
-        ).sum()
+            # Calculate Churn and Stay Count
+            churn_count = (
+                data["Churn Prediction"] == "Churn"
+            ).sum()
 
-        col1, col2 = st.columns(2)
+            stay_count = (
+                data["Churn Prediction"] == "Stay"
+            ).sum()
 
-        col1.metric("Likely to Churn", churn_count)
+            # Display Metrics
+            col1, col2 = st.columns(2)
 
-        col2.metric("Likely to Stay", stay_count)
+            col1.metric(
+                "Likely to Churn",
+                churn_count
+            )
 
-        st.download_button(
-            "Download Predictions",
-            data.to_csv(index=False),
-            file_name="churn_predictions.csv",
-            mime="text/csv"
-        )
+            col2.metric(
+                "Likely to Stay",
+                stay_count
+            )
+
+            # Download Predictions
+            csv = data.to_csv(index=False).encode("utf-8")
+
+            st.download_button(
+                label="Download Predictions",
+                data=csv,
+                file_name="churn_predictions.csv",
+                mime="text/csv"
+            )
+
+    except Exception as e:
+        st.error(f"Prediction Error: {e}")

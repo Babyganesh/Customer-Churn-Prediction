@@ -5,9 +5,9 @@ import numpy as np
 import joblib
 import os
 
-# ==========================================
+# =====================================
 # 1. PAGE CONFIGURATION
-# ==========================================
+# =====================================
 
 st.set_page_config(
     page_title="Customer Churn Prediction",
@@ -16,30 +16,27 @@ st.set_page_config(
 )
 
 st.title("📊 Customer Churn Prediction")
+
 st.write(
-    "Predict whether a customer is likely to stay or leave."
+    "Predict whether customers are likely to stay or leave."
 )
 
-# ==========================================
-# 2. MODEL AND THRESHOLD PATH
-# ==========================================
+# =====================================
+# 2. LOAD MODEL AND THRESHOLD
+# =====================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 MODEL_PATH = os.path.join(
-    BASE_DIR, "models", "churn_pipeline.joblib"
+    BASE_DIR, "churn_pipeline.joblib"
 )
 
 THRESHOLD_PATH = os.path.join(
-    BASE_DIR, "models", "churn_threshold.joblib"
+    BASE_DIR, "churn_threshold.joblib"
 )
 
-# ==========================================
-# 3. LOAD MODEL AND THRESHOLD
-# ==========================================
-
 @st.cache_resource
-def load_artifacts():
+def load_model():
 
     model = joblib.load(MODEL_PATH)
     threshold = joblib.load(THRESHOLD_PATH)
@@ -48,216 +45,221 @@ def load_artifacts():
 
 
 if not os.path.exists(MODEL_PATH):
-    st.error(f"Model file not found: {MODEL_PATH}")
+    st.error("churn_pipeline.joblib file not found!")
     st.stop()
 
 if not os.path.exists(THRESHOLD_PATH):
-    st.error(f"Threshold file not found: {THRESHOLD_PATH}")
+    st.error("churn_threshold.joblib file not found!")
     st.stop()
 
 try:
-    model, threshold = load_artifacts()
 
-    st.success("Model and Churn Threshold Loaded Successfully!")
+    model, threshold = load_model()
+
+    st.success("Model Loaded Successfully!")
 
 except Exception as e:
-    st.error(f"Error loading model: {e}")
+
+    st.error(f"Model Loading Error: {e}")
     st.stop()
 
 
-# ==========================================
-# 4. CUSTOMER INPUT
-# ==========================================
+# =====================================
+# 3. CSV FILE UPLOAD
+# =====================================
 
-st.subheader("Enter Customer Details")
+uploaded_file = st.file_uploader(
+    "Upload Customer CSV File",
+    type=["csv"]
+)
 
-col1, col2 = st.columns(2)
-
-with col1:
-
-    gender = st.selectbox(
-        "Gender", ["Male", "Female"]
-    )
-
-    SeniorCitizen = st.selectbox(
-        "Senior Citizen", [0, 1]
-    )
-
-    Partner = st.selectbox(
-        "Partner", ["Yes", "No"]
-    )
-
-    Dependents = st.selectbox(
-        "Dependents", ["Yes", "No"]
-    )
-
-    tenure = st.number_input(
-        "Tenure (Months)",
-        min_value=0,
-        max_value=100,
-        value=12
-    )
-
-    PhoneService = st.selectbox(
-        "Phone Service", ["Yes", "No"]
-    )
-
-    MultipleLines = st.selectbox(
-        "Multiple Lines",
-        ["Yes", "No", "No phone service"]
-    )
-
-    InternetService = st.selectbox(
-        "Internet Service",
-        ["DSL", "Fiber optic", "No"]
-    )
-
-    OnlineSecurity = st.selectbox(
-        "Online Security",
-        ["Yes", "No", "No internet service"]
-    )
-
-    OnlineBackup = st.selectbox(
-        "Online Backup",
-        ["Yes", "No", "No internet service"]
-    )
-
-
-with col2:
-
-    DeviceProtection = st.selectbox(
-        "Device Protection",
-        ["Yes", "No", "No internet service"]
-    )
-
-    TechSupport = st.selectbox(
-        "Tech Support",
-        ["Yes", "No", "No internet service"]
-    )
-
-    StreamingTV = st.selectbox(
-        "Streaming TV",
-        ["Yes", "No", "No internet service"]
-    )
-
-    StreamingMovies = st.selectbox(
-        "Streaming Movies",
-        ["Yes", "No", "No internet service"]
-    )
-
-    Contract = st.selectbox(
-        "Contract",
-        ["Month-to-month", "One year", "Two year"]
-    )
-
-    PaperlessBilling = st.selectbox(
-        "Paperless Billing",
-        ["Yes", "No"]
-    )
-
-    PaymentMethod = st.selectbox(
-        "Payment Method",
-        [
-            "Electronic check",
-            "Mailed check",
-            "Bank transfer (automatic)",
-            "Credit card (automatic)"
-        ]
-    )
-
-    MonthlyCharges = st.number_input(
-        "Monthly Charges",
-        min_value=0.0,
-        value=70.0
-    )
-
-    TotalCharges = st.number_input(
-        "Total Charges",
-        min_value=0.0,
-        value=840.0
-    )
-
-
-# ==========================================
-# 5. PREDICTION USING PIPELINE + THRESHOLD
-# ==========================================
-
-if st.button("Predict Customer Churn"):
-
-    input_data = pd.DataFrame([{
-
-        "gender": gender,
-        "SeniorCitizen": SeniorCitizen,
-        "Partner": Partner,
-        "Dependents": Dependents,
-        "tenure": tenure,
-        "PhoneService": PhoneService,
-        "MultipleLines": MultipleLines,
-        "InternetService": InternetService,
-        "OnlineSecurity": OnlineSecurity,
-        "OnlineBackup": OnlineBackup,
-        "DeviceProtection": DeviceProtection,
-        "TechSupport": TechSupport,
-        "StreamingTV": StreamingTV,
-        "StreamingMovies": StreamingMovies,
-        "Contract": Contract,
-        "PaperlessBilling": PaperlessBilling,
-        "PaymentMethod": PaymentMethod,
-        "MonthlyCharges": MonthlyCharges,
-        "TotalCharges": TotalCharges
-
-    }])
+if uploaded_file is not None:
 
     try:
 
-        # Get churn probability from pipeline
-        classes = list(model.classes_)
-        churn_class = next(
-            (c for c in classes if str(c).strip().lower() in ["1", "yes", "true"]),
-            None
-        )
+        data = pd.read_csv(uploaded_file)
 
-        if churn_class is None:
-            st.error("Churn class not found in model classes.")
-            st.stop()
+        st.subheader("Customer Data")
 
-        churn_index = classes.index(churn_class)
+        st.write("Total Customers:", len(data))
 
-        probabilities = model.predict_proba(input_data)[0]
+        st.dataframe(data.head())
 
-        churn_probability = probabilities[churn_index]
+        # =====================================
+        # 4. PREDICTION
+        # =====================================
 
-        # Apply saved threshold
-        if churn_probability >= threshold:
+        if st.button("Predict Churn"):
 
-            st.error("⚠️ Customer is likely to CHURN")
+            input_data = data.copy()
 
-        else:
+            # Remove target and ID columns if present
+            input_data.drop(
+                columns=["customerID", "Churn"],
+                errors="ignore",
+                inplace=True
+            )
 
-            st.success("✅ Customer is likely to STAY")
+            # Replace blank spaces with NaN
+            input_data.replace(
+                r'^\s*$',
+                np.nan,
+                regex=True,
+                inplace=True
+            )
 
-        # Display results
-        st.subheader("Prediction Results")
+            # Convert numeric columns
+            numeric_columns = [
+                "SeniorCitizen",
+                "tenure",
+                "MonthlyCharges",
+                "TotalCharges"
+            ]
 
-        st.metric(
-            "Churn Probability",
-            f"{churn_probability * 100:.2f}%"
-        )
+            for col in numeric_columns:
 
-        st.metric(
-            "Churn Threshold",
-            f"{threshold:.2f}"
-        )
+                if col in input_data.columns:
 
-        st.progress(
-            float(np.clip(churn_probability, 0, 1))
-        )
+                    input_data[col] = pd.to_numeric(
+                        input_data[col],
+                        errors="coerce"
+                    )
 
-        st.write(
-            "Prediction is based on your trained ML pipeline "
-            "and saved churn threshold."
-        )
+            # Match training feature columns and order
+            if hasattr(model, "feature_names_in_"):
+
+                expected_columns = list(
+                    model.feature_names_in_
+                )
+
+                missing_columns = [
+                    col for col in expected_columns
+                    if col not in input_data.columns
+                ]
+
+                if missing_columns:
+
+                    st.error(
+                        f"Missing columns: {missing_columns}"
+                    )
+                    st.stop()
+
+                input_data = input_data[
+                    expected_columns
+                ]
+
+            # Get churn probability
+            probabilities = model.predict_proba(
+                input_data
+            )
+
+            # Identify positive churn class
+            classes = list(model.classes_)
+
+            churn_index = next(
+                (
+                    i for i, c in enumerate(classes)
+                    if str(c).strip().lower()
+                    in ["yes", "1", "true"]
+                ),
+                None
+            )
+
+            if churn_index is None:
+
+                st.error(
+                    f"Churn class not identified. Classes: {classes}"
+                )
+                st.stop()
+
+            predictions = probabilities[:, churn_index]
+
+            # =====================================
+            # 5. ADD PREDICTION RESULTS
+            # =====================================
+
+            data["Churn Probability"] = (
+                predictions * 100
+            ).round(2)
+
+            data["Churn Prediction"] = [
+                "Churn" if p >= threshold else "Stay"
+                for p in predictions
+            ]
+
+            # =====================================
+            # 6. DISPLAY RESULTS
+            # =====================================
+
+            st.subheader("Prediction Results")
+
+            st.dataframe(data)
+
+            # Count customers
+            churn_count = (
+                data["Churn Prediction"] == "Churn"
+            ).sum()
+
+            stay_count = (
+                data["Churn Prediction"] == "Stay"
+            ).sum()
+
+            total_customers = len(data)
+
+            # Display metrics
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Total Customers",
+                total_customers
+            )
+
+            col2.metric(
+                "Likely to Churn",
+                churn_count
+            )
+
+            col3.metric(
+                "Likely to Stay",
+                stay_count
+            )
+
+            # =====================================
+            # 7. CHURN SUMMARY
+            # =====================================
+
+            st.subheader("Churn Summary")
+
+            churn_percentage = (
+                churn_count / total_customers * 100
+                if total_customers > 0 else 0
+            )
+
+            st.progress(
+                churn_percentage / 100
+            )
+
+            st.write(
+                f"Churn Rate: {churn_percentage:.2f}%"
+            )
+
+            # =====================================
+            # 8. DOWNLOAD PREDICTIONS
+            # =====================================
+
+            csv = data.to_csv(
+                index=False
+            ).encode("utf-8")
+
+            st.download_button(
+                label="📥 Download Predictions",
+                data=csv,
+                file_name="churn_predictions.csv",
+                mime="text/csv"
+            )
 
     except Exception as e:
 
-        st.error(f"Prediction Error: {e}")
+        st.error(
+            f"Prediction Error: {e}"
+        )

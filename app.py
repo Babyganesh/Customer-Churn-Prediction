@@ -1,75 +1,110 @@
 
+import os
 import streamlit as st
 import pandas as pd
-import numpy as np
 import joblib
-import os
+import numpy as np
 
-# =====================================
-# 1. PAGE CONFIGURATION
-# =====================================
+# --------------------------------
+# 1. Page Configuration
+# --------------------------------
 
 st.set_page_config(
     page_title="Customer Churn Prediction",
-    page_icon="📊",
+    page_icon="🔍",
     layout="wide"
 )
 
-st.title("📊 Customer Churn Prediction")
+# --------------------------------
+# 2. Application Title
+# --------------------------------
+
+st.title("🔍 Customer Churn Prediction")
 
 st.write(
-    "Predict whether customers are likely to stay or leave."
+    "Predict whether customers are likely to stay or leave using Machine Learning."
 )
 
-# =====================================
-# 2. LOAD MODEL AND THRESHOLD
-# =====================================
+st.divider()
+
+# --------------------------------
+# 3. Model File Paths
+# --------------------------------
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 MODEL_PATH = os.path.join(
-    BASE_DIR, "churn_pipeline.joblib"
+    BASE_DIR, "models", "churn_pipeline.joblib"
 )
 
 THRESHOLD_PATH = os.path.join(
-    BASE_DIR, "churn_threshold.joblib"
+    BASE_DIR, "models", "churn_threshold.joblib"
 )
 
+# --------------------------------
+# 4. Load Trained Model
+# --------------------------------
+
 @st.cache_resource
-def load_model():
+def load_artifacts():
+
+    if not os.path.exists(MODEL_PATH):
+        raise FileNotFoundError(
+            f"Model file not found: {MODEL_PATH}"
+        )
+
+    if not os.path.exists(THRESHOLD_PATH):
+        raise FileNotFoundError(
+            f"Threshold file not found: {THRESHOLD_PATH}"
+        )
 
     model = joblib.load(MODEL_PATH)
-    threshold = joblib.load(THRESHOLD_PATH)
+    threshold = float(joblib.load(THRESHOLD_PATH))
 
-    return model, float(threshold)
+    if not 0 <= threshold <= 1:
+        raise ValueError("Invalid threshold value.")
 
+    return model, threshold
 
-if not os.path.exists(MODEL_PATH):
-    st.error("churn_pipeline.joblib file not found!")
-    st.stop()
-
-if not os.path.exists(THRESHOLD_PATH):
-    st.error("churn_threshold.joblib file not found!")
-    st.stop()
 
 try:
+    model, threshold = load_artifacts()
 
-    model, threshold = load_model()
+    classes = list(model.classes_)
 
-    st.success("Model Loaded Successfully!")
+    if "Yes" not in classes:
+        raise ValueError(
+            f"'Yes' class not found. Model classes: {classes}"
+        )
+
+    yes_index = classes.index("Yes")
+
+    st.success("Machine Learning Model Loaded Successfully!")
 
 except Exception as e:
-
     st.error(f"Model Loading Error: {e}")
     st.stop()
 
 
-# =====================================
-# 3. CSV FILE UPLOAD
-# =====================================
+# --------------------------------
+# 5. Display Model Information
+# --------------------------------
+
+with st.sidebar:
+    st.header("Model Information")
+    st.write("**Model:** Customer Churn Prediction")
+    st.write("**Positive Class:** Yes (Churn)")
+    st.write("**Threshold:**", round(threshold, 4))
+
+
+# --------------------------------
+# 6. Upload Customer CSV File
+# --------------------------------
+
+st.subheader("Upload Customer Data")
 
 uploaded_file = st.file_uploader(
-    "Upload Customer CSV File",
+    "Choose your customer CSV file",
     type=["csv"]
 )
 
@@ -79,134 +114,103 @@ if uploaded_file is not None:
 
         data = pd.read_csv(uploaded_file)
 
-        st.subheader("Customer Data")
+        if data.empty:
+            st.warning("The uploaded CSV file is empty.")
+            st.stop()
+
+        st.subheader("Customer Data Preview")
+
+        st.dataframe(
+            data.head(),
+            use_container_width=True
+        )
 
         st.write("Total Customers:", len(data))
 
-        st.dataframe(data.head())
+        # --------------------------------
+        # 7. Prediction Button
+        # --------------------------------
 
-        # =====================================
-        # 4. PREDICTION
-        # =====================================
+        if st.button(
+            "Predict Customer Churn",
+            type="primary",
+            use_container_width=True
+        ):
 
-        if st.button("Predict Churn"):
-
+            # Copy original data
             input_data = data.copy()
 
-            # Remove target and ID columns if present
-            input_data.drop(
-                columns=["customerID", "Churn"],
-                errors="ignore",
-                inplace=True
-            )
-
             # Replace blank spaces with NaN
-            input_data.replace(
+            input_data = input_data.replace(
                 r'^\s*$',
                 np.nan,
-                regex=True,
-                inplace=True
+                regex=True
             )
 
-            # Convert numeric columns
-            numeric_columns = [
-                "SeniorCitizen",
-                "tenure",
-                "MonthlyCharges",
-                "TotalCharges"
-            ]
+            # --------------------------------
+            # 8. Model Prediction
+            # --------------------------------
 
-            for col in numeric_columns:
-
-                if col in input_data.columns:
-
-                    input_data[col] = pd.to_numeric(
-                        input_data[col],
-                        errors="coerce"
-                    )
-
-            # Match training feature columns and order
-            if hasattr(model, "feature_names_in_"):
-
-                expected_columns = list(
-                    model.feature_names_in_
-                )
-
-                missing_columns = [
-                    col for col in expected_columns
-                    if col not in input_data.columns
-                ]
-
-                if missing_columns:
-
-                    st.error(
-                        f"Missing columns: {missing_columns}"
-                    )
-                    st.stop()
-
-                input_data = input_data[
-                    expected_columns
-                ]
-
-            # Get churn probability
             probabilities = model.predict_proba(
                 input_data
+            )[:, yes_index]
+
+            # Apply optimized threshold
+            predictions = np.where(
+                probabilities >= threshold,
+                "Churn",
+                "Stay"
             )
 
-            # Identify positive churn class
-            classes = list(model.classes_)
+            # --------------------------------
+            # 9. Add Results
+            # --------------------------------
 
-            churn_index = next(
-                (
-                    i for i, c in enumerate(classes)
-                    if str(c).strip().lower()
-                    in ["yes", "1", "true"]
-                ),
-                None
-            )
+            result_data = data.copy()
 
-            if churn_index is None:
+            result_data["Churn Probability"] = probabilities
 
-                st.error(
-                    f"Churn class not identified. Classes: {classes}"
-                )
-                st.stop()
+            result_data["Churn Prediction"] = predictions
 
-            predictions = probabilities[:, churn_index]
-
-            # =====================================
-            # 5. ADD PREDICTION RESULTS
-            # =====================================
-
-            data["Churn Probability"] = (
-                predictions * 100
+            result_data["Churn Probability"] = (
+                result_data["Churn Probability"] * 100
             ).round(2)
 
-            data["Churn Prediction"] = [
-                "Churn" if p >= threshold else "Stay"
-                for p in predictions
-            ]
+            # --------------------------------
+            # 10. Display Prediction Results
+            # --------------------------------
 
-            # =====================================
-            # 6. DISPLAY RESULTS
-            # =====================================
+            st.divider()
 
-            st.subheader("Prediction Results")
+            st.subheader("Customer Churn Prediction Results")
 
-            st.dataframe(data)
+            st.dataframe(
+                result_data,
+                use_container_width=True
+            )
 
-            # Count customers
-            churn_count = (
-                data["Churn Prediction"] == "Churn"
-            ).sum()
+            # --------------------------------
+            # 11. Calculate Churn and Stay Count
+            # --------------------------------
 
-            stay_count = (
-                data["Churn Prediction"] == "Stay"
-            ).sum()
+            churn_count = int(
+                (predictions == "Churn").sum()
+            )
 
-            total_customers = len(data)
+            stay_count = int(
+                (predictions == "Stay").sum()
+            )
 
-            # Display metrics
+            total_customers = len(predictions)
+
+            churn_percentage = (
+                churn_count / total_customers
+            ) * 100
+
+            # --------------------------------
+            # 12. Display Metrics
+            # --------------------------------
+
             col1, col2, col3 = st.columns(3)
 
             col1.metric(
@@ -224,38 +228,27 @@ if uploaded_file is not None:
                 stay_count
             )
 
-            # =====================================
-            # 7. CHURN SUMMARY
-            # =====================================
-
-            st.subheader("Churn Summary")
-
-            churn_percentage = (
-                churn_count / total_customers * 100
-                if total_customers > 0 else 0
+            st.metric(
+                "Churn Rate",
+                f"{churn_percentage:.2f}%"
             )
 
-            st.progress(
-                churn_percentage / 100
-            )
+            # --------------------------------
+            # 13. Download Prediction Results
+            # --------------------------------
 
-            st.write(
-                f"Churn Rate: {churn_percentage:.2f}%"
-            )
+            st.divider()
 
-            # =====================================
-            # 8. DOWNLOAD PREDICTIONS
-            # =====================================
-
-            csv = data.to_csv(
+            csv = result_data.to_csv(
                 index=False
             ).encode("utf-8")
 
             st.download_button(
-                label="📥 Download Predictions",
+                label="📥 Download Prediction Results",
                 data=csv,
-                file_name="churn_predictions.csv",
-                mime="text/csv"
+                file_name="customer_churn_predictions.csv",
+                mime="text/csv",
+                use_container_width=True
             )
 
     except Exception as e:
@@ -263,3 +256,15 @@ if uploaded_file is not None:
         st.error(
             f"Prediction Error: {e}"
         )
+
+else:
+
+    st.info(
+        "Please upload a customer CSV file to start predictions."
+    )
+
+st.divider()
+
+st.caption(
+    "Customer Churn Prediction | Machine Learning Project"
+)
